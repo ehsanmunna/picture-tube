@@ -30,7 +30,7 @@ export default function PlayerScreen(router: any) {
 
       <Text style={styles.title} numberOfLines={2}>{title ?? 'Nothing playing'}</Text>
 
-      <View style={styles.controls}>
+      {/* <View style={styles.controls}>
         <AppButton title="⏮" variant="outline" onPress={() => console.log('[Player] previous')} />
         <AppButton
           title={isPlaying ? 'Pause' : 'Play'}
@@ -40,7 +40,7 @@ export default function PlayerScreen(router: any) {
           }}
         />
         <AppButton title="⏭" variant="outline" onPress={() => console.log('[Player] next')} />
-      </View>
+      </View> */}
     </View>
   );
 }
