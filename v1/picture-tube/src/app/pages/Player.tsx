@@ -19,7 +19,7 @@ export default function PlayerScreen(router: any) {
         <VideoView
           style={styles.video}
           player={player}
-          nativeControls
+          nativeControls={true}
           allowsPictureInPicture
         />
       ) : (
@@ -29,18 +29,6 @@ export default function PlayerScreen(router: any) {
       )}
 
       <Text style={styles.title} numberOfLines={2}>{title ?? 'Nothing playing'}</Text>
-
-      <View style={styles.controls}>
-        <AppButton title="⏮" variant="outline" onPress={() => console.log('[Player] previous')} />
-        <AppButton
-          title={isPlaying ? 'Pause' : 'Play'}
-          onPress={() => {
-            console.log('[Player] play/pause');
-            isPlaying ? player.pause() : player.play();
-          }}
-        />
-        <AppButton title="⏭" variant="outline" onPress={() => console.log('[Player] next')} />
-      </View>
     </View>
   );
 }
