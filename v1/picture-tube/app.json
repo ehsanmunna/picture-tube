@@ -3,7 +3,7 @@
     "name": "picture-tube",
     "slug": "picture-tube",
     "version": "1.0.0",
-    "orientation": "any",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -25,7 +25,15 @@
       "expo-sqlite",
       "expo-video",
       "./plugins/withLeanback.js",
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-font"
     ],
     "extra": {
       "eas": {
