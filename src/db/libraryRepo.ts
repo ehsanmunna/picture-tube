@@ -3,9 +3,9 @@ import type { LibraryCard, LibraryFilter, LibraryItem } from './types';
 
 const UPSERT_SQL = `
   INSERT INTO library_items
-    (id, server_id, type, language, title, series_title, season, episode, year, ext, url)
+    (id, server_id, type, language, title, series_title, season, episode, year, ext, url, thumb)
   VALUES
-    ($id, $server_id, $type, $language, $title, $series_title, $season, $episode, $year, $ext, $url)
+    ($id, $server_id, $type, $language, $title, $series_title, $season, $episode, $year, $ext, $url, $thumb)
   ON CONFLICT(url) DO UPDATE SET
     server_id    = excluded.server_id,
     type         = excluded.type,
@@ -132,6 +132,30 @@ export async function getExistingUrls(urls: string[]): Promise<Set<string>> {
 export async function removeByServer(serverId: string): Promise<void> {
   const db = await getDb();
   await db.runAsync('DELETE FROM library_items WHERE server_id = ?', [serverId]);
+}
+
+/** Remove cards from the library. A series card removes all of its episodes. */
+export async function deleteCards(cards: LibraryCard[]): Promise<void> {
+  if (!cards.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const c of cards) {
+      if (c.kind === 'movie') {
+        await db.runAsync('DELETE FROM library_items WHERE id = ?', [c.id]);
+      } else {
+        await db.runAsync(
+          "DELETE FROM library_items WHERE type = 'TV-Series' AND series_title = ? AND language IS ?",
+          [c.title, c.language],
+        );
+      }
+    }
+  });
+}
+
+/** Empty the whole library. */
+export async function deleteAllItems(): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM library_items');
 }
 
 export async function countItems(): Promise<number> {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  BackHandler,
   FlatList,
   Pressable,
   ScrollView,
@@ -12,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { getFilterOptions, queryLibrary } from '../../db';
+import { countItems, deleteAllItems, deleteCards, getFilterOptions, queryLibrary } from '../../db';
 import { LibraryCardView } from '../components/LibraryCardView';
 import type { LibraryCard, LibraryType } from '../../db';
 import { theme } from '../../theme';
@@ -42,6 +44,23 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
     </Pressable>
   );
 }
+
+function BarButton({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      accessibilityRole="button"
+      style={[styles.barBtn, danger && styles.barBtnDanger, focused && styles.chipFocused]}
+    >
+      <Text style={[styles.barBtnText, danger && styles.barBtnTextDanger]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const cardKey = (c: LibraryCard) => `${c.kind}:${c.id}`;
 
 function AddFab({ onPress }: { onPress: () => void }) {
   const [focused, setFocused] = useState(false);
@@ -74,6 +93,10 @@ export default function LibraryScreen() {
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState('');
+
+  // Selection mode: long-press a title to start, tap to add/remove
+  const [selected, setSelected] = useState<Map<string, LibraryCard>>(new Map());
+  const selecting = selected.size > 0;
 
   const requestId = useRef(0); // ignore responses from outdated filters
 
@@ -114,35 +137,131 @@ export default function LibraryScreen() {
     if (!loading && hasMore) fetchPage(items.length);
   };
 
-  const onPressCard = (card: LibraryCard) => {
-    console.log(card);
-    
-    if (card.kind === 'series') {
-      navigation.navigate('Series', { title: card.title, language: card.language ?? '' });
-      return;
-    }
-    navigation.navigate('Player', {
-      id: card.id,
-      title: card.title,
-      url: card.url ?? '',
-      ext: card.url?.split('.').pop() ?? '',
+  const toggleSelect = useCallback((card: LibraryCard) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      const k = cardKey(card);
+      if (next.has(k)) next.delete(k);
+      else next.set(k, card);
+      return next;
     });
+  }, []);
+
+  // Android back button leaves selection mode first
+  useEffect(() => {
+    if (!selecting) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelected(new Map());
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting]);
+
+  const afterDelete = async () => {
+    setSelected(new Map());
+    await fetchPage(0);
+    getFilterOptions().then(setOptions).catch(() => {});
   };
+
+  const deleteSelected = () => {
+    const cards = [...selected.values()];
+    const hasSeries = cards.some((c) => c.kind === 'series');
+    Alert.alert(
+      `Delete ${cards.length} ${cards.length === 1 ? 'title' : 'titles'}?`,
+      (hasSeries ? 'Series are removed with all their episodes. ' : '') +
+        'This only removes them from your library. Files on the server are not touched.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteCards(cards);
+              await afterDelete();
+            } catch (e: any) {
+              setError(e.message);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const deleteAll = async () => {
+    const total = await countItems();
+    Alert.alert(
+      'Delete entire library?',
+      `All ${total} items will be removed, including ones hidden by filters. Files on the server are not touched.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteAllItems();
+              await afterDelete();
+            } catch (e: any) {
+              setError(e.message);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const openCard = useCallback(
+    (card: LibraryCard) => {
+      if (card.kind === 'series') {
+        navigation.navigate('Series', { title: card.title, language: card.language ?? '' });
+        return;
+      }
+      navigation.navigate('Player', {
+        id: card.id,
+        title: card.title,
+        url: card.url ?? '',
+        ext: card.url?.split('.').pop() ?? '',
+      });
+    },
+    [navigation],
+  );
+
+  const onPressCard = useCallback(
+    (card: LibraryCard) => {
+      if (selecting) {
+        toggleSelect(card);
+        return;
+      }
+      openCard(card);
+    },
+    [selecting, toggleSelect, openCard],
+  );
 
   const columns = Math.max(2, Math.floor(width / TARGET_CARD_WIDTH));
   const cardWidth = (width - theme.spacing.md * 2) / columns - 12;
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <TextInput
-        style={styles.search}
-        placeholder="Search titles"
-        value={search}
-        onChangeText={setSearch}
-        autoCapitalize="none"
-        returnKeyType="search"
-        clearButtonMode="while-editing"
-      />
+      {selecting ? (
+        <View style={styles.bar}>
+          <Text style={styles.barCount}>{selected.size} selected</Text>
+          <BarButton label="Cancel" onPress={() => setSelected(new Map())} />
+          <BarButton label="Select all" onPress={() => setSelected(new Map(items.map((c) => [cardKey(c), c])))} />
+          <BarButton label="Delete" danger onPress={deleteSelected} />
+          <BarButton label="Delete all" danger onPress={deleteAll} />
+        </View>
+      ) : (
+        <TextInput
+          style={styles.search}
+          placeholder="Search titles"
+          value={search}
+          onChangeText={setSearch}
+          autoCapitalize="none"
+          returnKeyType="search"
+          clearButtonMode="while-editing"
+        />
+      )}
 
       <View style={styles.filters}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -175,9 +294,19 @@ export default function LibraryScreen() {
       <FlatList
         key={columns} // FlatList can't change numColumns on the fly
         data={items}
+        extraData={selected}
         numColumns={columns}
         keyExtractor={(c) => `${c.kind}:${c.id}`}
-        renderItem={({ item }) => <LibraryCardView card={item} width={cardWidth} onPress={onPressCard} />}
+        renderItem={({ item }) => (
+          <LibraryCardView
+            card={item}
+            width={cardWidth}
+            onPress={onPressCard}
+            onLongPress={toggleSelect}
+            selecting={selecting}
+            selected={selected.has(cardKey(item))}
+          />
+        )}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.6}
         keyboardShouldPersistTaps="handled"
@@ -212,6 +341,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     marginBottom: theme.spacing.sm,
   },
+  bar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: theme.spacing.sm },
+  barCount: { fontSize: 16, fontWeight: '700', color: theme.colors.text, marginRight: 4 },
+  barBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: theme.colors.border },
+  barBtnDanger: { backgroundColor: '#dc2626', borderColor: '#dc2626' },
+  barBtnText: { fontSize: 14, color: theme.colors.text },
+  barBtnTextDanger: { color: '#fff', fontWeight: '600' },
   filters: { marginBottom: theme.spacing.sm },
   chip: {
     paddingHorizontal: 14,
