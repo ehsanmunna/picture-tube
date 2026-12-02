@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 
-const DB_NAME = 'isplibrary.db';
+const DB_NAME = 'library.db';
 
 /**
  * Each entry upgrades the schema by one version.
@@ -48,7 +48,6 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync(DB_NAME);
-      console.log('db urnning');
       await db.execAsync('PRAGMA journal_mode = WAL;');
       await migrate(db);
       return db;
